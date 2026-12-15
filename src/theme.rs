@@ -8,6 +8,9 @@ use egui::{Align, Color32, Context, Layout, Slider, Ui, Visuals, vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::color::{ThemeColor, color_swatch, color_swatch_disabled};
+use crate::theme_presets::{
+    ThemeEditorState, add_custom_preset, is_builtin_preset_name, persist_custom_presets,
+};
 
 /// The four colors of one widget interaction state.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -203,10 +206,19 @@ pub struct ThemeResponse {
 
 /// Show the "UI Theme" editor window.
 /// `open` is the window's visibility flag.
-pub fn show_theme_window(ctx: &Context, open: &mut bool, theme: &mut Theme) -> ThemeResponse {
+pub fn show_theme_window(
+    ctx: &Context,
+    open: &mut bool,
+    theme: &mut Theme,
+    state: &mut ThemeEditorState,
+) -> ThemeResponse {
     let mut response = ThemeResponse::default();
     if !*open {
+        state.window_active = false;
         return response;
+    }
+    if !state.window_active {
+        state.begin_open(theme);
     }
 
     egui::Window::new("UI Theme")
@@ -215,17 +227,110 @@ pub fn show_theme_window(ctx: &Context, open: &mut bool, theme: &mut Theme) -> T
         .collapsible(false)
         .resizable(true)
         .show(ctx, |ui| {
-            response = theme_ui(ui, theme);
+            response = theme_ui(ui, theme, state);
         });
 
+    if !*open {
+        state.window_active = false;
+        state.preset_picker_open = false;
+        state.hovered_preset = None;
+    }
     response
 }
 
-fn theme_ui(ui: &mut Ui, theme: &mut Theme) -> ThemeResponse {
+fn theme_presets_ui(
+    ui: &mut Ui,
+    theme: &mut Theme,
+    state: &mut ThemeEditorState,
+    changed: &mut bool,
+) {
+    crate::theme_preview::preset_picker(ui, theme, state, changed);
+
+    let selected_custom = state.selected_custom_name();
+    ui.horizontal(|ui| {
+        ui.label("Custom");
+        let save_selected = ui
+            .add_enabled(selected_custom.is_some(), egui::Button::new("Save"))
+            .on_hover_text("Overwrite the selected custom preset with the current colors")
+            .clicked();
+        if save_selected && let Some(name) = selected_custom.clone() {
+            state.custom_presets.insert(name.clone(), theme.clone());
+            state.status = Some(match persist_custom_presets(&state.custom_presets) {
+                Ok(()) => format!("Saved '{}'", name),
+                Err(error) => format!("Saved in memory only: {}", error),
+            });
+        }
+        let delete_selected = ui
+            .add_enabled(selected_custom.is_some(), egui::Button::new("Delete"))
+            .on_hover_text("Delete the selected custom preset")
+            .clicked();
+        if delete_selected && let Some(name) = selected_custom.clone() {
+            state.custom_presets.remove(&name);
+            state.selected_preset = None;
+            state.status = Some(match persist_custom_presets(&state.custom_presets) {
+                Ok(()) => format!("Deleted '{}'", name),
+                Err(error) => format!("Deleted in memory only: {}", error),
+            });
+        }
+        if let Some(name) = &selected_custom {
+            ui.small(format!("selected: {}", name));
+        }
+    });
+
+    let trimmed = state.new_preset_name.trim().to_string();
+    let reserved = !trimmed.is_empty() && is_builtin_preset_name(&trimmed);
+    let can_save = !trimmed.is_empty() && !reserved;
+    let mut save_named = false;
+    ui.horizontal(|ui| {
+        let response = ui.add(
+            egui::TextEdit::singleline(&mut state.new_preset_name)
+                .hint_text("new preset name")
+                .desired_width(240.0),
+        );
+        if ui
+            .add_enabled(can_save, egui::Button::new("Save"))
+            .on_hover_text("Save the current colors as a custom preset")
+            .clicked()
+        {
+            save_named = true;
+        }
+        if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+            if can_save {
+                save_named = true;
+            } else if reserved {
+                state.status = Some("Built-in preset names are reserved".to_string());
+            }
+        }
+    });
+    if save_named {
+        let name = state.new_preset_name.clone();
+        match add_custom_preset(&mut state.custom_presets, &name, theme.clone()) {
+            Ok(key) => {
+                state.new_preset_name.clear();
+                state.selected_preset = Some(key.clone());
+                state.status = Some(match persist_custom_presets(&state.custom_presets) {
+                    Ok(()) => format!("Saved '{}'", key),
+                    Err(error) => format!("Saved in memory only: {}", error),
+                });
+            }
+            Err(error) => state.status = Some(error),
+        }
+    } else if reserved {
+        ui.small("Built-in preset names are reserved.");
+    }
+    if let Some(status) = &state.status {
+        ui.small(status);
+    }
+}
+
+fn theme_ui(ui: &mut Ui, theme: &mut Theme, state: &mut ThemeEditorState) -> ThemeResponse {
     let mut changed = false;
     let mut reset_default = false;
 
     ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+
+    theme_presets_ui(ui, theme, state, &mut changed);
+    ui.separator();
 
     ui.horizontal_wrapped(|ui| {
         ui.label("Base theme:");
