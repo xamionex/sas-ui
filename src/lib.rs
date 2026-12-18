@@ -5,12 +5,14 @@
 //! color items are also re-exported at the crate root.
 
 pub mod color;
+pub mod desktop;
 pub mod grid;
 pub mod theme;
 pub mod theme_presets;
 mod theme_preview;
 
 pub use color::*;
+pub use desktop::*;
 pub use theme::*;
 pub use theme_presets::*;
 

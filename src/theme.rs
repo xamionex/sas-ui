@@ -204,6 +204,13 @@ pub struct ThemeResponse {
     pub reset_default: bool,
 }
 
+/// A second theme edited in its own tab of the theme window. `None` means it follows the UI theme.
+pub struct ExtraTheme<'a> {
+    pub label: &'a str,
+    pub theme: &'a mut Option<Theme>,
+    pub state: &'a mut ThemeEditorState,
+}
+
 /// Show the "UI Theme" editor window.
 /// `open` is the window's visibility flag.
 pub fn show_theme_window(
@@ -212,13 +219,35 @@ pub fn show_theme_window(
     theme: &mut Theme,
     state: &mut ThemeEditorState,
 ) -> ThemeResponse {
+    theme_window(ctx, open, theme, state, None).0
+}
+
+/// The theme window with an extra tab. The second value is true when the extra theme changed.
+pub fn show_theme_window_with_extra(
+    ctx: &Context,
+    open: &mut bool,
+    theme: &mut Theme,
+    state: &mut ThemeEditorState,
+    extra: ExtraTheme<'_>,
+) -> (ThemeResponse, bool) {
+    theme_window(ctx, open, theme, state, Some(extra))
+}
+
+fn theme_window(
+    ctx: &Context,
+    open: &mut bool,
+    theme: &mut Theme,
+    state: &mut ThemeEditorState,
+    mut extra: Option<ExtraTheme<'_>>,
+) -> (ThemeResponse, bool) {
     let mut response = ThemeResponse::default();
+    let mut extra_changed = false;
     if !*open {
         state.window_active = false;
-        return response;
-    }
-    if !state.window_active {
-        state.begin_open(theme);
+        if let Some(extra) = extra {
+            extra.state.window_active = false;
+        }
+        return (response, extra_changed);
     }
 
     egui::Window::new("UI Theme")
@@ -227,15 +256,64 @@ pub fn show_theme_window(
         .collapsible(false)
         .resizable(true)
         .show(ctx, |ui| {
-            response = theme_ui(ui, theme, state);
+            if let Some(extra) = &extra {
+                let was_extra = state.extra_tab;
+                ui.horizontal_wrapped(|ui| {
+                    ui.selectable_value(&mut state.extra_tab, false, "Interface");
+                    ui.selectable_value(&mut state.extra_tab, true, extra.label);
+                });
+                ui.separator();
+                // Reload the saved presets so both tabs see the same list.
+                if was_extra != state.extra_tab {
+                    state.window_active = false;
+                }
+            }
+            match &mut extra {
+                Some(extra) if state.extra_tab => {
+                    if !state.window_active {
+                        state.window_active = true;
+                        extra.state.window_active = false;
+                    }
+                    extra_changed = extra_theme_ui(ui, theme, extra);
+                }
+                _ => {
+                    if !state.window_active {
+                        state.begin_open(theme);
+                    }
+                    response = theme_ui(ui, theme, state);
+                }
+            }
         });
 
     if !*open {
-        state.window_active = false;
-        state.preset_picker_open = false;
-        state.hovered_preset = None;
+        for state in std::iter::once(state).chain(extra.map(|extra| extra.state)) {
+            state.window_active = false;
+            state.preset_picker_open = false;
+            state.hovered_preset = None;
+        }
     }
-    response
+    (response, extra_changed)
+}
+
+fn extra_theme_ui(ui: &mut Ui, base: &Theme, extra: &mut ExtraTheme<'_>) -> bool {
+    let mut changed = false;
+    let mut follow = extra.theme.is_none();
+    if ui.checkbox(&mut follow, "Follow UI theme").changed() {
+        *extra.theme = (!follow).then(|| base.clone());
+        changed = true;
+    }
+    if let Some(theme) = extra.theme.as_mut() {
+        if !extra.state.window_active {
+            extra.state.begin_open(theme);
+        }
+        let response = theme_ui(ui, theme, extra.state);
+        changed |= response.changed;
+        if response.reset_default {
+            *extra.theme = None;
+            changed = true;
+        }
+    }
+    changed
 }
 
 fn theme_presets_ui(

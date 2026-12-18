@@ -95,6 +95,8 @@ pub struct ThemeEditorState {
     /// Preset currently hovered in the picker, used for the showcase preview.
     pub hovered_preset: Option<String>,
     pub(crate) window_active: bool,
+    /// True while the extra theme tab of the window is selected.
+    pub(crate) extra_tab: bool,
 }
 
 impl ThemeEditorState {
