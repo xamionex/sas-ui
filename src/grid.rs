@@ -673,25 +673,29 @@ pub fn tile_grid_row(
     egui::Grid::new(grid_id)
         .spacing([metrics.spacing_x, metrics.spacing_y])
         .show(ui, |ui| {
-            // All tiles in a group reserve the same height, so a longer name does not
-            // vertically shift its neighbours in the row.
-            let max_lines = group
+            // Every tile in a group takes the height of its tallest one, drawn or not.
+            // Otherwise the rows below move as tiles scroll in and out of view.
+            let gap = ui.spacing().item_spacing.y;
+            let note_h = ui.text_style_height(&egui::TextStyle::Body).max(metrics.label_h);
+            let text_height = group
                 .entries
                 .iter()
                 .map(|entry| {
-                    let lines = if options.wrap_names {
-                        metrics.wrapped_line_count(ui, &entry.display_name)
+                    let name = if options.wrap_names {
+                        let font = egui::FontId::proportional(metrics.font_size);
+                        let width = metrics.icon_size + metrics.pad_x;
+                        let galley = ui.fonts_mut(|fonts| {
+                            fonts.layout(entry.display_name.clone(), font, Color32::WHITE, width)
+                        });
+                        gap + galley.size().y
                     } else {
-                        entry.display_name.split_whitespace().count().max(1)
+                        entry.display_name.split_whitespace().count().max(1) as f32
+                            * (gap + metrics.label_h)
                     };
-                    lines + entry.extra_lines
+                    name + entry.extra_lines as f32 * (gap + note_h)
                 })
-                .max()
-                .unwrap_or(1);
-            let tile_height = metrics.icon_size
-                + metrics.pad_y
-                + group.extra_height
-                + max_lines as f32 * (metrics.label_h + metrics.spacing_y);
+                .fold(0.0, f32::max);
+            let tile_height = (metrics.icon_size + metrics.pad_y + group.extra_height + text_height).ceil();
             let tile_size = egui::vec2(metrics.icon_size + metrics.pad_x, tile_height);
             let layout = if group.center {
                 egui::Layout::top_down(egui::Align::Center)
@@ -715,6 +719,7 @@ pub fn tile_grid_row(
                 let mut response_rect = None;
                 ui.allocate_ui_with_layout(tile_size, layout, |ui| {
                     ui.set_max_width(tile_size.x);
+                    ui.set_min_height(tile_size.y);
                     let response = draw_tile(ui, entry, &metrics, is_sel);
                     response_rect = Some(response.rect);
                 });
@@ -852,6 +857,54 @@ mod tests {
         assert!((cells[0].rect.height() - cells[1].rect.height()).abs() < 0.01);
         assert!((cells[0].rect.top() - cells[1].rect.top()).abs() < 0.01);
         assert!(cells[0].rect.height() > 32.0);
+    }
+
+    #[test]
+    fn a_row_keeps_its_height_when_tiles_scroll_out_of_view() {
+        let ctx = egui::Context::default();
+        let group = TileGroup {
+            title: "Spells".into(),
+            entries: ["Short", "The Hate-Cursed Matriarch of the Deep", "Two words"]
+                .iter()
+                .enumerate()
+                .map(|(id, name)| TileEntry {
+                    id,
+                    display_name: name.to_string(),
+                    extra_lines: usize::from(id == 0),
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let height = |cull_x| {
+            let mut bottom = 0.0;
+            for _ in 0..3 {
+                let input = RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 800.0))),
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(input, |ui| {
+                    let options = TileRowOptions {
+                        icon_size: 48.0,
+                        font_size: 11.0,
+                        category_font_size: 12.0,
+                        wrap_names: true,
+                        cull_x,
+                        is_selected: &|_| false,
+                    };
+                    tile_grid_row(ui, &group, options, &mut |ui, entry, metrics, selected| {
+                        let note = (entry.extra_lines > 0).then_some(("changed", Color32::RED));
+                        monster_tile(ui, None, &entry.display_name, metrics, selected, note)
+                    });
+                    bottom = ui.min_rect().bottom();
+                });
+                output.textures_delta.clear();
+            }
+            bottom
+        };
+        let all_drawn = height(None);
+        assert_eq!(all_drawn, height(Some((100.0, 5000.0))));
+        assert_eq!(all_drawn, height(Some((-500.0, 10.0))));
+        assert_eq!(all_drawn, height(Some((5000.0, 6000.0))));
     }
 
     #[test]
