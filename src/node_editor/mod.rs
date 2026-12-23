@@ -968,13 +968,20 @@ fn typed_choices(
     api::choices(param.ty).filter(|c| !c.is_empty())
 }
 
+/// Choice values are script text, so a name already has its quotes and a number has none.
+fn choice_expr(value: &str) -> Expr {
+    parse_expr_text(value).unwrap_or_else(|_| Expr::Str {
+        value: value.to_string(),
+    })
+}
+
 /// A picker with a search box, since games have hundreds of monsters and items.
 fn choice_picker(
     ui: &mut Ui,
     id: (&str, &str),
     choices: &[api::Choice],
     zoom: f32,
-    picked: &mut Option<String>,
+    picked: &mut Option<Expr>,
 ) {
     const MAX_SHOWN: usize = 200;
     let search_id = egui::Id::new(("choice_search", id));
@@ -986,7 +993,8 @@ fn choice_picker(
             ui.set_min_width(260.0);
             let mut search: String = ui.data(|d| d.get_temp(search_id)).unwrap_or_default();
             if choices.len() > 12 {
-                ui.add(egui::TextEdit::singleline(&mut search).hint_text("search..."));
+                let edit = egui::TextEdit::singleline(&mut search).hint_text("search...");
+                ui.add(edit).request_focus();
             }
             let filter = search.trim().to_lowercase();
             let mut shown = 0;
@@ -1008,8 +1016,10 @@ fn choice_picker(
                     format!("{} ({})", choice.label, choice.value)
                 };
                 if ui.selectable_label(false, label).clicked() {
-                    *picked = Some(choice.value.clone());
+                    *picked = Some(choice_expr(&choice.value));
+                    search.clear();
                     ui.close();
+                    break;
                 }
             }
             ui.data_mut(|d| d.insert_temp(search_id, search));
@@ -1284,7 +1294,7 @@ fn show_inline_rows(
                 let width = input_width(&child, zoom, reserve);
                 let typed = typed_choices(graph, node_id, &port.id);
                 let width = if typed.is_some() { (width - 60.0 * zoom).max(40.0) } else { width };
-                let mut picked: Option<String> = None;
+                let mut picked: Option<Expr> = None;
                 let custom = if label == "kind" && !choices.is_empty() {
                     api::custom_projectiles()
                 } else {
@@ -1308,7 +1318,9 @@ fn show_inline_rows(
                                     let names = custom.iter().map(String::as_str);
                                     for choice in choices.iter().copied().chain(names) {
                                         if ui.selectable_label(false, choice).clicked() {
-                                            picked = Some(choice.to_string());
+                                            picked = Some(Expr::Str {
+                                                value: choice.to_string(),
+                                            });
                                         }
                                     }
                                 });
@@ -1326,10 +1338,7 @@ fn show_inline_rows(
                         "Connected input; disconnect the link to edit the default value",
                     );
                 }
-                if let Some(choice) = picked {
-                    let expr = Expr::Str {
-                        value: choice.to_string(),
-                    };
+                if let Some(expr) = picked {
                     *text = crate::script::format::format_expr(&expr);
                     if let Some(node) = graph.nodes.get_mut(node_id) {
                         node.inputs.insert(port.id.clone(), expr);
@@ -3603,6 +3612,17 @@ mod tests {
             .is_none()
         );
         assert!(pending.is_none());
+    }
+
+    #[test]
+    fn picked_choices_keep_their_script_text() {
+        for value in ["\"antidote\"", "3"] {
+            assert_eq!(crate::script::format::format_expr(&choice_expr(value)), value);
+        }
+        let name = Expr::Str {
+            value: "antidote".to_string(),
+        };
+        assert_eq!(choice_expr("\"antidote\""), name);
     }
 
     #[test]
