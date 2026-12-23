@@ -1,13 +1,15 @@
 //! Shared UI helpers for the Salt and Sanctuary tools.
 //!
 //! The crate is split into [`theme`] (the theme model and editor), [`color`] (color parsing and
-//! the picker widgets), [`grid`] (the tile grid, selection and scroll helpers) and [`history`] (back and forward between tabs). Theme and
+//! the picker widgets), [`grid`] (the tile grid, selection and scroll helpers), [`history`] (back and forward between tabs),
+//! and [`script`] (the node graph model, validator and evaluator). Theme and
 //! color items are also re-exported at the crate root.
 
 pub mod color;
 pub mod desktop;
 pub mod grid;
 pub mod history;
+pub mod script;
 pub mod theme;
 pub mod theme_presets;
 mod theme_preview;
