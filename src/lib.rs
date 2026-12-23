@@ -2,13 +2,14 @@
 //!
 //! The crate is split into [`theme`] (the theme model and editor), [`color`] (color parsing and
 //! the picker widgets), [`grid`] (the tile grid, selection and scroll helpers), [`history`] (back and forward between tabs),
-//! and [`script`] (the node graph model, validator and evaluator). Theme and
+//! [`script`] (the node graph model, validator and evaluator) and [`node_editor`] (the graph editor). Theme and
 //! color items are also re-exported at the crate root.
 
 pub mod color;
 pub mod desktop;
 pub mod grid;
 pub mod history;
+pub mod node_editor;
 pub mod script;
 pub mod theme;
 pub mod theme_presets;
