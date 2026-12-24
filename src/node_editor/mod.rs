@@ -968,6 +968,22 @@ fn typed_choices(
     api::choices(param.ty).filter(|c| !c.is_empty())
 }
 
+/// The state of the checkbox for a yes or no parameter. Other expressions keep the text field.
+fn checkbox_value(graph: &NodeGraph, node_id: &str, port_id: &str, text: &str) -> Option<bool> {
+    let node = graph.nodes.get(node_id)?;
+    if node.call_kind != CallKind::Api {
+        return None;
+    }
+    let index = port_id.strip_prefix("arg")?.parse().ok()?;
+    if api::typed_param(&node.function, index)?.ty != "bool" {
+        return None;
+    }
+    match parse_expr_text(text) {
+        Ok(Expr::Bool { value }) => Some(value),
+        _ => None,
+    }
+}
+
 /// Choice values are script text, so a name already has its quotes and a number has none.
 fn choice_expr(value: &str) -> Expr {
     parse_expr_text(value).unwrap_or_else(|_| Expr::Str {
@@ -1300,8 +1316,15 @@ fn show_inline_rows(
                 } else {
                     Vec::new()
                 };
+                let checkbox = checkbox_value(graph, node_id, &port.id, text);
                 let row_result = child.add_enabled_ui(!*connected, |ui| {
                     ui.horizontal(|ui| {
+                        if let Some(mut value) = checkbox {
+                            if ui.checkbox(&mut value, &label).changed() {
+                                picked = Some(Expr::Bool { value });
+                            }
+                            return false;
+                        }
                         ui.label(&label);
                         let mut text_edit = egui::TextEdit::singleline(&mut *text)
                             .desired_width(width)
