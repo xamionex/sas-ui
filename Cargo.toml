@@ -4,10 +4,16 @@ version = "0.1.2"
 edition = "2024"
 description = "Shared UI helpers and theming for my Salt and Sanctuary tools (save editor and resalinated)"
 
+[features]
+# The check for a newer version and installing it. Without it the changelog is all there is, and nothing uses the internet.
+updates = ["dep:ureq", "dep:sha2", "dep:zip"]
+
 [dependencies]
 egui = "0.36.2"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 dirs = "7.0.0"
-ureq = "3.6.0"
+ureq = { version = "3.6.0", optional = true }
+sha2 = { version = "0.11.3", optional = true }
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"], optional = true }
 arboard = { version = "3.6", features = ["wayland-data-control"] }
